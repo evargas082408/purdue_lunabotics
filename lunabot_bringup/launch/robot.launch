@@ -40,6 +40,8 @@
 
     <!-- What to Launch Args -->
     <arg name="autonomy" default="true" />
+    <!-- Path follower: ptp = point_to_point_node, mpc = lunabot_mpc LTV-MPC -->
+    <arg name="controller" default="ptp" />
     <arg name="record" default="false" />
     <arg name="slam" default="true" />
     <arg name="odom_from_sim" default="false" />
@@ -328,7 +330,7 @@
           <param name="use_sim_time" value="$(var sim)"/>
         </node>
 
-        <node name="point_to_point_node" pkg="lunabot_control" exec="point_to_point_node" output="screen" respawn="true" >
+        <node if="$(eval '\'$(var controller)\' == \'ptp\'')" name="point_to_point_node" pkg="lunabot_control" exec="point_to_point_node" output="screen" respawn="true" >
             <param from="$(find-pkg-share lunabot_config)/config/control.yml"/>
 
             <remap from="odom" to="position"/>
@@ -337,6 +339,14 @@
             <remap from="traversal_enabled" to="traversal/enabled"/>
 
             <remap from="cmd_vel" to="cmd_vel"/>
+        </node>
+
+        <!-- Craters come from crater_generation as circles (rtabmap/craters) -->
+        <node if="$(eval '\'$(var controller)\' == \'mpc\'')" name="ltv_mpc_node" pkg="lunabot_mpc" exec="ltv_mpc_node" output="screen" respawn="true" >
+            <param from="$(find-pkg-share lunabot_config)/config/mpc.yml"/>
+            <param name="use_sim_time" value="$(var sim)"/>
+
+            <remap from="craters" to="rtabmap/craters"/>
         </node>
     </group>
 </launch>

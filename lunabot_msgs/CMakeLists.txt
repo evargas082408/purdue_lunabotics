@@ -24,6 +24,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Event.msg"
   "msg/RobotStall.msg"
   "msg/Linkup.msg"
+  "msg/Crater.msg"
+  "msg/CraterArray.msg"
   "srv/FindLinkup.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )

@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <launch>
-  <node pkg="lunabot_sim" exec="simple_simulator" output="screen" respawn="true" />
+  <!-- Path follower: ptp = point_to_point_node, mpc = lunabot_mpc LTV-MPC -->
+  <arg name="controller" default="ptp" />
+  <arg name="sim" default="false" />
+
+  <node if="$(eval '\'$(var controller)\' == \'ptp\'')" pkg="lunabot_sim" exec="simple_simulator" output="screen" respawn="true" />
+
+  <!-- Same simulator, with the drive geometry control.yml's conversion implies
+       (0.3429 m wheels / 3.5 factor, 0.5588 m track), so commanded speed = simulated speed -->
+  <node if="$(eval '\'$(var controller)\' == \'mpc\'')" pkg="lunabot_sim" exec="simple_simulator" output="screen" respawn="true">
+    <param name="wheel_radius" value="0.04899"/>
+    <param name="wheelbase_width" value="0.2794"/>
+  </node>
 
   <node pkg="lunabot_control" exec="differential_drive_controller_node" output="screen" respawn="true" >
     <param from="$(find-pkg-share lunabot_config)/config/control.yml"/>
@@ -33,7 +44,7 @@
     <param name="use_sim_time" value="$(var sim)"/>
   </node>
 
-  <node name="point_to_point_node" pkg="lunabot_control" exec="point_to_point_node" output="screen" respawn="true" >
+  <node if="$(eval '\'$(var controller)\' == \'ptp\'')" name="point_to_point_node" pkg="lunabot_control" exec="point_to_point_node" output="screen" respawn="true" >
     <param from="$(find-pkg-share lunabot_config)/config/control.yml"/>
 
     <remap from="odom" to="position"/>
@@ -42,6 +53,10 @@
     <remap from="traversal_enabled" to="traversal/enabled"/>
 
     <remap from="cmd_vel" to="cmd_vel"/>
+  </node>
+
+  <node if="$(eval '\'$(var controller)\' == \'mpc\'')" name="ltv_mpc_node" pkg="lunabot_mpc" exec="ltv_mpc_node" output="screen" respawn="true" >
+    <param from="$(find-pkg-share lunabot_config)/config/mpc.yml"/>
   </node>
 
   <node name="zones_node" pkg="lunabot_behavior" exec="zones" output="screen"/>

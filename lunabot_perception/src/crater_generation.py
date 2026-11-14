@@ -21,7 +21,9 @@ import hough
 # Disable these if costmap isn't worth it
 from nav2_msgs.srv import GetCostmap
 from nav2_msgs.msg import Costmap
-from rclpy.task import Future 
+from rclpy.task import Future
+
+from lunabot_msgs.msg import Crater, CraterArray
 
 
 class CraterGeneration(Node):
@@ -52,6 +54,11 @@ class CraterGeneration(Node):
         
         self.plane_publisher = self.create_publisher(
             PointCloud2, "ground_plane", 10
+        )
+
+        # Same craters as circles (center, radius, confidence) for the LTV-MPC
+        self.crater_circle_publisher = self.create_publisher(
+            CraterArray, "craters", 10
         )
         
         self.pointcloud_subscriber = self.create_subscription(
@@ -231,7 +238,8 @@ class CraterGeneration(Node):
             epsilon = 0.04
             
             crater_pointcloud = []
-            
+            crater_circles = []
+
             for n in range(4):
                 
                 craternp = np.array(crater_vals, dtype=object)
@@ -261,6 +269,10 @@ class CraterGeneration(Node):
                 # hough_r < 0.4 and
                 if( hough_r > 0 and points_in > 9):
                     #self.get_logger().warn("god help")
+                    # more rim points inside the fit -> more confident (30 is a full ring)
+                    crater_circles.append(Crater(
+                        x=float(hough_cx), y=float(hough_cy), radius=float(hough_r),
+                        confidence=float(min(1.0, points_in / 30.0))))
                     for i in range(30):
                         x = hough_cx + hough_r * np.cos(i*12*2*np.pi/360)
                         y = hough_cy + hough_r * np.sin(i*12*2*np.pi/360)
@@ -290,7 +302,8 @@ class CraterGeneration(Node):
             pc2 = point_cloud2.create_cloud_xyz32(header, crater_pointcloud)
 
             self.crater_publisher.publish(pc2)
-        
+            self.crater_circle_publisher.publish(CraterArray(header=header, craters=crater_circles))
+
         
     def set_points(self, points : PointCloud2):
         # self.get_logger().info("help me go]d")

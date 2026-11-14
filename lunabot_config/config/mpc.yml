@@ -1,0 +1,102 @@
+# LTV-MPC path follower (lunabot_mpc/ltv_mpc_node).
+# Motor values must match differential_drive_controller_node in control.yml:
+# the MPC turns them into a per-side wheel speed limit so it never commands
+# more RPM than the BLD-305S drive motors (Modbus 0x01 left, 0x02 right) give.
+
+ltv_mpc_node:
+  ros__parameters:
+    rate: 10.0                 # Hz; also the MPC step length (1/rate)
+    horizon: 20                # steps -> 2 s look-ahead
+    cruise_speed: 0.2          # m/s on straights
+    max_lateral_accel: 0.15    # m/s^2, slows down in turns
+    goal_tolerance: 0.15       # m
+    heading_tolerance_deg: 10.0
+    align_final_heading: true
+    pose_timeout: 1.0          # s without a position -> stop
+    max_failed_solves: 5       # consecutive failures before a hard stop
+
+    motor:
+      max_rpm: 3000.0
+      max_speed_fraction: 0.8
+      gearbox_ratio: 50.0
+      wheel_diameter: 0.3429
+      pwm_to_velocity_factor: 3.5
+      # Off until the RPM feedback units are confirmed on the robot
+      use_wheel_feedback: false
+
+    drive:
+      track_width: 0.5588
+      max_v_forward: 0.25
+      max_v_reverse: 0.25
+      max_omega: 0.6
+      max_accel: 0.3           # m/s^2, gentle for loose regolith
+      max_alpha: 1.0           # rad/s^2
+
+    crater:
+      robot_radius: 0.45
+      margin: 0.15
+      low_confidence_margin: 0.25
+      lookahead: 4.0
+      max_per_step: 3
+      timeout: 3.0             # s; older crater data counts as stale
+      require_feed: false      # true: slow down if crater detection never starts
+      stale_speed_scale: 0.5
+
+    safety:
+      rollout_time: 1.0
+      hard_margin: 0.05
+
+    weights:
+      position: 20.0
+      heading: 4.0
+      terminal_scale: 5.0
+      speed: 0.5
+      yaw_rate: 0.2
+      speed_change: 4.0
+      yaw_rate_change: 1.0
+
+    qp:
+      max_iterations: 4000
+
+mini:
+  ltv_mpc_node:
+    ros__parameters:
+      rate: 10.0
+      horizon: 20
+      cruise_speed: 0.25
+      max_lateral_accel: 0.2
+      goal_tolerance: 0.15
+      heading_tolerance_deg: 10.0
+      align_final_heading: true
+      pose_timeout: 1.0
+      max_failed_solves: 5
+
+      motor:
+        max_rpm: 3000.0
+        max_speed_fraction: 0.8
+        gearbox_ratio: 10.0
+        wheel_diameter: 0.0528
+        pwm_to_velocity_factor: 1.0
+        use_wheel_feedback: false
+
+      drive:
+        track_width: 0.5588
+        max_v_forward: 0.3
+        max_v_reverse: 0.3
+        max_omega: 0.6
+        max_accel: 0.3
+        max_alpha: 1.0
+
+      crater:
+        robot_radius: 0.4
+        margin: 0.15
+        low_confidence_margin: 0.25
+        lookahead: 4.0
+        max_per_step: 3
+        timeout: 3.0
+        require_feed: false
+        stale_speed_scale: 0.5
+
+      safety:
+        rollout_time: 1.0
+        hard_margin: 0.05
