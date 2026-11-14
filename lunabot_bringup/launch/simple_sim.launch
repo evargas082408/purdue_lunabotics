@@ -57,6 +57,9 @@
 
   <node if="$(eval '\'$(var controller)\' == \'mpc\'')" name="ltv_mpc_node" pkg="lunabot_mpc" exec="ltv_mpc_node" output="screen" respawn="true" >
     <param from="$(find-pkg-share lunabot_config)/config/mpc.yml"/>
+
+    <!-- Same crater topic as robot.launch (crater_generation runs under rtabmap) -->
+    <remap from="craters" to="rtabmap/craters"/>
   </node>
 
   <node name="zones_node" pkg="lunabot_behavior" exec="zones" output="screen"/>

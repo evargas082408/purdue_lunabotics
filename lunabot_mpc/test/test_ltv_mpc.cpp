@@ -199,6 +199,20 @@ int main() {
   }
 
   {
+    // Reproduces the simple_sim run: the planner (which cannot see the crater)
+    // hands over a path that crosses the crater almost through its center.
+    std::printf("Planner path straight through a crater, robot beside it\n");
+    LtvMpc mpc(mainBotSettings(), limits, MpcWeights());
+    mpc.setPath(polyline({{1.85, 0.35}, {2.0, 0.2}, {1.7, -0.75}, {2.7, -1.15}, {3.0, -1.0}}, 0.0));
+    std::vector<Crater> craters{{1.5, -0.5, 0.25, 0.9}};
+    mpc.setCraters(craters);
+    RunStats s = simulate(mpc, Pose2{1.9, 0.3, -0.6}, craters, false, 0.0, 90);
+    report(s);
+    check(s.min_crater_gap > 0.0, "never enters the crater");
+    check(s.arrived, "gets past it and arrives");
+  }
+
+  {
     std::printf("Safety filter\n");
     SafetyFilter safety;
     std::vector<Crater> craters{{1.0, 0.0, 0.3, 1.0}};

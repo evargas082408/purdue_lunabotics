@@ -138,9 +138,15 @@ class LtvMpc {
   LtvMpc(const MpcSettings &settings, const DriveLimits &limits, const MpcWeights &weights,
          QpSettings qp_settings = QpSettings());
 
-  void setPath(const std::vector<Pose2> &path) { reference_builder_.setPath(path); }
-  bool hasPath() const { return reference_builder_.hasPath(); }
-  void setCraters(const std::vector<Crater> &craters) { craters_ = craters; }
+  // The path is tracked with a detour bent around every crater it crosses, so
+  // progress along the path keeps advancing while the robot goes around one.
+  void setPath(const std::vector<Pose2> &path);
+  bool hasPath() const { return raw_path_.size() >= 2; }
+  void setCraters(const std::vector<Crater> &craters);
+
+  // The path the MPC is actually following (with crater detours), as of the
+  // last solve().
+  const std::vector<Pose2> &trackedPath() const { return reference_builder_.path(); }
 
   // previous_command: what the wheels are doing now (last command applied, or
   // measured from wheel feedback). Used for the acceleration constraint.
@@ -153,18 +159,22 @@ class LtvMpc {
   const DriveLimits &limits() const { return limits_; }
 
  private:
-  // Bends reference points that fall inside a crater's keep-out circle onto
-  // the circle, on a consistent side, so the reference goes around the crater
-  // instead of through it. Headings and yaw rates are recomputed afterwards.
-  void deformAroundCraters(std::vector<ReferencePoint> &ref, const Pose2 &robot,
-                           const std::vector<const Crater *> &craters) const;
+  // Resamples the raw path and moves every point inside a crater's keep-out
+  // circle onto the circle, on one side per crater: the side the path already
+  // passes on, or the robot's side if the crater sits on the path's center
+  // line. Bending the path (not just the horizon) matters: the reference is
+  // built from the robot's projection onto the path, and on an unbent path
+  // that projection stops advancing once the robot is out on the detour.
+  std::vector<Pose2> detourPath(const Pose2 &robot) const;
 
   MpcSettings settings_;
   DriveLimits limits_;
   MpcWeights weights_;
   ReferenceBuilder reference_builder_;
   QpSolver solver_;
+  std::vector<Pose2> raw_path_;
   std::vector<Crater> craters_;
+  bool detour_dirty_ = true;
 };
 
 double wrapAngle(double angle);

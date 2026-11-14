@@ -21,6 +21,8 @@ constexpr double kHeadingWindow = 0.25;
 constexpr double kTurnInPlaceAngle = 1.05;  // ~60 degrees
 // How far outside the keep-out circle a bent reference point is placed.
 constexpr double kReferenceClearance = 0.05;
+// Spacing the path is resampled at before it is bent around craters.
+constexpr double kDetourSpacing = 0.05;
 
 }  // namespace
 
@@ -187,83 +189,111 @@ double LtvMpc::keepOutRadius(const Crater &crater) const {
          (1.0 - confidence) * settings_.low_confidence_margin;
 }
 
-void LtvMpc::deformAroundCraters(std::vector<ReferencePoint> &ref, const Pose2 &robot,
-                                 const std::vector<const Crater *> &craters) const {
-  const int n = static_cast<int>(ref.size()) - 1;
-  bool moved = false;
-  for (const Crater *c : craters) {
-    const double radius = keepOutRadius(*c) + kReferenceClearance;
+void LtvMpc::setPath(const std::vector<Pose2> &path) {
+  raw_path_ = path;
+  detour_dirty_ = true;
+}
 
-    // Pick the side to pass on once per crater, from the reference point
-    // closest to it: the side that point is already on, or the robot's side
-    // if the crater sits right on the path.
-    int closest = 0;
-    double closest_dist = kInf;
-    for (int k = 0; k <= n; k++) {
-      double d = std::hypot(ref[k].pose.x - c->x, ref[k].pose.y - c->y);
-      if (d < closest_dist) {
-        closest_dist = d;
-        closest = k;
-      }
-    }
-    if (closest_dist >= radius) {
-      continue;
-    }
-    const double th = ref[closest].pose.theta;
-    auto side_of = [&](double px, double py) {
-      return std::cos(th) * (py - c->y) - std::sin(th) * (px - c->x);
-    };
-    double side = side_of(ref[closest].pose.x, ref[closest].pose.y);
-    if (std::abs(side) < 0.05) {
-      side = side_of(robot.x, robot.y);
-    }
-    const double sign = side >= 0 ? 1.0 : -1.0;
-    const double tx = std::cos(th), ty = std::sin(th);
-    const double nx = -ty * sign, ny = tx * sign;
+void LtvMpc::setCraters(const std::vector<Crater> &craters) {
+  craters_ = craters;
+  detour_dirty_ = true;
+}
 
-    // Points before the robot's current position (k = 0) are never moved.
-    for (int k = 1; k <= n; k++) {
-      double rx = ref[k].pose.x - c->x, ry = ref[k].pose.y - c->y;
-      if (std::hypot(rx, ry) >= radius) {
+std::vector<Pose2> LtvMpc::detourPath(const Pose2 &robot) const {
+  if (craters_.empty() || raw_path_.size() < 2) {
+    return raw_path_;
+  }
+  // Resample so a crater between two far-apart vertices still bends the path.
+  std::vector<Pose2> pts{raw_path_.front()};
+  for (size_t i = 1; i < raw_path_.size(); i++) {
+    const Pose2 &a = raw_path_[i - 1];
+    const Pose2 &b = raw_path_[i];
+    const int steps = std::max(1, static_cast<int>(std::ceil(std::hypot(b.x - a.x, b.y - a.y) / kDetourSpacing)));
+    for (int j = 1; j <= steps; j++) {
+      const double t = static_cast<double>(j) / steps;
+      pts.push_back(Pose2{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), b.theta});
+    }
+  }
+
+  for (const Crater &c : craters_) {
+    const double radius = keepOutRadius(c) + kReferenceClearance;
+    auto inside = [&](const Pose2 &p) { return std::hypot(p.x - c.x, p.y - c.y) < radius; };
+    const int n = static_cast<int>(pts.size());
+    std::vector<Pose2> out;
+    out.reserve(pts.size());
+    int k = 0;
+    while (k < n) {
+      if (!inside(pts[k])) {
+        out.push_back(pts[k++]);
         continue;
       }
-      double along = rx * tx + ry * ty;
-      double lateral = std::sqrt(std::max(radius * radius - along * along, 0.0));
-      ref[k].pose.x = c->x + along * tx + lateral * nx;
-      ref[k].pose.y = c->y + along * ty + lateral * ny;
-      moved = true;
-    }
-  }
-  if (!moved) {
-    return;
-  }
-  // Re-derive headings from the bent positions, then yaw rates.
-  for (int k = 1; k <= n; k++) {
-    const auto &a = ref[k - 1].pose;
-    const auto &b = ref[std::min(k + 1, n)].pose;
-    if (std::hypot(b.x - a.x, b.y - a.y) > 1e-4) {
-      double heading = std::atan2(b.y - a.y, b.x - a.x);
-      if (ref[k].cmd.v < 0) {
-        heading = wrapAngle(heading + M_PI);
+      // A run of points inside the circle: replace it with an arc from where
+      // it enters to where it leaves.
+      const int first = k;
+      while (k < n && inside(pts[k])) {
+        k++;
       }
-      ref[k].pose.theta = heading;
+      const int last = k - 1;
+      const Pose2 &entry = pts[first];
+      const Pose2 &exit = pts[last];
+
+      // Direction of travel through the circle.
+      double cx = exit.x - entry.x, cy = exit.y - entry.y;
+      if (std::hypot(cx, cy) < 1e-6) {
+        const Pose2 &a = pts[std::max(first - 1, 0)];
+        const Pose2 &b = pts[std::min(last + 1, n - 1)];
+        cx = b.x - a.x;
+        cy = b.y - a.y;
+      }
+      const double chord = std::hypot(cx, cy);
+      if (chord < 1e-9) {
+        continue;  // degenerate: a single point with no neighbours; drop it
+      }
+      cx /= chord;
+      cy /= chord;
+      auto side_of = [&](double px, double py) { return cx * (py - c.y) - cy * (px - c.x); };
+
+      // Pass on the side the path already goes by the crater; if it goes
+      // through the middle, on the robot's side; on an exact tie, the left.
+      int deepest = first;
+      for (int i = first; i <= last; i++) {
+        if (std::hypot(pts[i].x - c.x, pts[i].y - c.y) < std::hypot(pts[deepest].x - c.x, pts[deepest].y - c.y)) {
+          deepest = i;
+        }
+      }
+      double side = side_of(pts[deepest].x, pts[deepest].y);
+      if (std::abs(side) < 0.05) {
+        side = side_of(robot.x, robot.y);
+      }
+      const double sign = side >= 0 ? 1.0 : -1.0;
+
+      const double a_in = std::atan2(entry.y - c.y, entry.x - c.x);
+      const double a_out = std::atan2(exit.y - c.y, exit.x - c.x);
+      double sweep = std::fmod(a_out - a_in + 2.0 * M_PI, 2.0 * M_PI);  // counter-clockwise
+      if (sweep > 1e-9) {
+        const double mid = a_in + 0.5 * sweep;
+        if (side_of(c.x + std::cos(mid), c.y + std::sin(mid)) * sign < 0) {
+          sweep -= 2.0 * M_PI;  // go clockwise instead
+        }
+      }
+      const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(sweep) * radius / kDetourSpacing)));
+      for (int j = 0; j <= steps; j++) {
+        const double a = a_in + sweep * j / steps;
+        out.push_back(Pose2{c.x + radius * std::cos(a), c.y + radius * std::sin(a), exit.theta});
+      }
     }
+    pts.swap(out);
   }
-  const double dt = settings_.dt;
-  for (int k = 0; k < n; k++) {
-    ref[k].cmd.omega = std::clamp(wrapAngle(ref[k + 1].pose.theta - ref[k].pose.theta) / dt,
-                                  -limits_.max_omega, limits_.max_omega);
-    // The bent spacing is longer, so the same timing needs a little more speed.
-    double step = std::hypot(ref[k + 1].pose.x - ref[k].pose.x, ref[k + 1].pose.y - ref[k].pose.y) / dt;
-    bool reverse = ref[k].cmd.v < 0;
-    double magnitude = std::min(step, reverse ? limits_.max_v_reverse : limits_.max_v_forward);
-    ref[k].cmd.v = reverse ? -magnitude : magnitude;
-  }
+  return pts;
 }
 
 MpcSolution LtvMpc::solve(const Pose2 &robot, const Command &previous_command, bool backwards) {
   MpcSolution sol;
-  if (!hasPath()) {
+  if (detour_dirty_) {
+    reference_builder_.setPath(detourPath(robot));
+    detour_dirty_ = false;
+  }
+  if (!reference_builder_.hasPath()) {
     return sol;
   }
 
@@ -282,7 +312,6 @@ MpcSolution LtvMpc::solve(const Pose2 &robot, const Command &previous_command, b
   }
 
   sol.reference = reference_builder_.build(robot, previous_command.v, backwards);
-  deformAroundCraters(sol.reference, robot, nearby);
   const auto &ref = sol.reference;
 
   // Arrived: within position tolerance and (if wanted) facing the goal heading.

@@ -19,8 +19,11 @@ Every control cycle (10 Hz by default):
    current speed, and braking distance to the goal. If the robot faces more
    than about 60° away from the path, the reference turns it in place first.
    At the goal, the reference holds position and turns to the goal heading.
-2. **Craters:** reference points that fall inside a crater's keep-out circle
-   are bent onto the circle, on the side the path already passes. The
+2. **Craters:** whenever the path or the crater list changes, every stretch
+   of the path inside a crater's keep-out circle is replaced by an arc around
+   the circle, on the side the path already passes (the robot's side if it
+   goes through the middle). The path itself is bent, not just the horizon,
+   so progress along it keeps advancing while the robot goes around. The
    keep-out radius is the rim radius plus the robot radius plus a margin;
    low detection confidence widens it.
 3. **LTV model:** a unicycle model (x, y, heading; speed and yaw rate) is
@@ -76,8 +79,9 @@ See `lunabot_config/config/mpc.yml`. Keep the `motor.*` values in sync with
 
 `test/test_ltv_mpc.cpp` runs the controller in closed loop against a simulated
 skid-steer robot with actuator lag and wheel slip. It covers path tracking,
-a crater beside a corner, a crater on the path, turning in place, driving in
-reverse, and the safety filter. It needs only Eigen:
+a crater beside a corner, a crater on the path, a planner path straight
+through a crater (the case seen in `simple_sim`), turning in place, driving
+in reverse, and the safety filter. It needs only Eigen:
 
 ```bash
 colcon test --packages-select lunabot_mpc --event-handlers console_direct+
