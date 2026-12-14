@@ -20,6 +20,7 @@ install(DIRECTORY
         DESTINATION share/${PROJECT_NAME}/)
 
 install(PROGRAMS
+  src/crater_detector_node.py
   src/crater_generation.py
   src/hough.py
   src/hough_transform.py

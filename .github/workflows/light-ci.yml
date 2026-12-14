@@ -12,7 +12,10 @@ jobs:
     steps:
       - name: Pull code
         shell: bash
-        run: cd /luna_ws/src/purdue_lunabotics && git fetch && git checkout ${{ github.sha }} 
+        run: |
+          cd /luna_ws/src/purdue_lunabotics
+          git fetch https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          git checkout FETCH_HEAD
       - name: Install any new deps
         shell: bash
         run: rosdep update && rosdep install -r --from-paths /luna_ws/src --ignore-src --rosdistro jazzy -y

@@ -3,6 +3,7 @@
   <!-- Path follower: ptp = point_to_point_node, mpc = lunabot_mpc LTV-MPC -->
   <arg name="controller" default="ptp" />
   <arg name="sim" default="false" />
+  <arg name="crater_detector" default="false" />
 
   <node if="$(eval '\'$(var controller)\' == \'ptp\'')" pkg="lunabot_sim" exec="simple_simulator" output="screen" respawn="true" />
 
@@ -60,6 +61,11 @@
 
     <!-- Same crater topic as robot.launch (crater_generation runs under rtabmap) -->
     <remap from="craters" to="rtabmap/craters"/>
+  </node>
+
+  <node if="$(var crater_detector)" name="crater_detector_node" pkg="lunabot_perception" exec="crater_detector_node.py" output="screen" respawn="true">
+    <param name="synthetic_mode" value="$(var sim)" />
+    <param name="use_tf" value="false" />
   </node>
 
   <node name="zones_node" pkg="lunabot_behavior" exec="zones" output="screen"/>
